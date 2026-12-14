@@ -4,9 +4,10 @@ Priya Mehta AI News Anchor Studio
 Simple one-step flow:
   Text → Voice (Qwen3-TTS, pre-configured) → notify → Video (LongCat-Video-Avatar 1.6)
 
-Just paste your script and click Generate. Everything else is already configured.
+Everything lives inside this project after running setup.sh.
 
 Run:
+  bash setup.sh          # once
   pip install -r requirements_gradio.txt
   python gradio_app.py
 """
@@ -26,9 +27,14 @@ REF_IMAGE = BASE_DIR / "priya_assets" / "priya_mehta_desk.jpg"
 REF_AUDIO = BASE_DIR / "priya_assets" / "priya_intro_sample.mp3"
 REF_SCRIPT = BASE_DIR / "priya_assets" / "priya_intro_script.txt"
 
-# Path to official LongCat-Video clone (override with LONGCAT_DIR env var)
-LONGCAT_DIR = Path(os.getenv("LONGCAT_DIR", str(BASE_DIR.parent / "LongCat-Video")))
-LONGCAT_WEIGHTS = LONGCAT_DIR / "weights" / "LongCat-Video-Avatar-1.6"
+# Prefer local models/ and weights/ (created by setup.sh)
+LONGCAT_DIR = BASE_DIR / "models" / "longcat" / "LongCat-Video"
+LONGCAT_WEIGHTS = BASE_DIR / "weights" / "LongCat-Video-Avatar-1.6"
+QWEN_WEIGHTS = BASE_DIR / "weights" / "Qwen3-TTS-12Hz-1.7B-Base"
+
+# Fallback to env var if local clone is missing
+if not LONGCAT_DIR.exists():
+    LONGCAT_DIR = Path(os.getenv("LONGCAT_DIR", str(BASE_DIR.parent / "LongCat-Video")))
 
 DEFAULT_PROMPT = (
     "Priya Mehta, professional Indian-American news anchor with long dark wavy hair, "
@@ -44,8 +50,9 @@ def get_tts_model():
     if tts_model is None:
         device = "cuda:0" if torch.cuda.is_available() else "cpu"
         dtype = torch.bfloat16 if device != "cpu" else torch.float32
+        model_id = str(QWEN_WEIGHTS) if QWEN_WEIGHTS.exists() else "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
         tts_model = Qwen3TTSModel.from_pretrained(
-            "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+            model_id,
             device_map=device,
             dtype=dtype,
             attn_implementation="flash_attention_2" if device != "cpu" else None,
@@ -56,7 +63,6 @@ def generate_full(text: str, progress=gr.Progress()):
     if not text or not text.strip():
         return None, None, "Please enter a news script."
 
-    # ---------- Step 1: Voice ----------
     progress(0.05, desc="Loading voice model...")
     model = get_tts_model()
 
@@ -80,7 +86,6 @@ def generate_full(text: str, progress=gr.Progress()):
 
     progress(0.35, desc="Voice ready! Starting video generation...")
 
-    # ---------- Step 2: Config ----------
     config = {
         "prompt": DEFAULT_PROMPT,
         "negative_prompt": "blurry, distorted face, extra limbs, bad anatomy, cartoon, anime, low quality",
@@ -98,22 +103,23 @@ def generate_full(text: str, progress=gr.Progress()):
     config_path.parent.mkdir(exist_ok=True)
     config_path.write_text(json.dumps(config, indent=2))
 
-    # ---------- Step 3: LongCat video ----------
     if not LONGCAT_DIR.exists() or not (LONGCAT_DIR / "run_demo_avatar_single_audio_to_video.py").exists():
         return audio_path, None, (
             "✅ Voice generated successfully.\n\n"
-            f"LongCat-Video not found at: {LONGCAT_DIR}\n\n"
-            "Set the LONGCAT_DIR environment variable to your LongCat-Video clone path "
-            "(or place the clone next to this repo) and click Generate again."
+            f"LongCat-Video code not found at: {LONGCAT_DIR}\n\n"
+            "Run: bash setup.sh\n"
+            "Then click Generate again."
         )
 
     progress(0.45, desc="Launching LongCat-Video-Avatar 1.6...")
+
+    weights_path = LONGCAT_WEIGHTS if LONGCAT_WEIGHTS.exists() else (LONGCAT_DIR / "weights" / "LongCat-Video-Avatar-1.6")
 
     cmd = [
         "torchrun", "--nproc_per_node=1",
         "run_demo_avatar_single_audio_to_video.py",
         "--context_parallel_size=1",
-        f"--checkpoint_dir={LONGCAT_WEIGHTS}",
+        f"--checkpoint_dir={weights_path}",
         "--stage_1=ai2v",
         f"--input_json={config_path}",
         "--use_distill",
@@ -135,7 +141,6 @@ def generate_full(text: str, progress=gr.Progress()):
                 f"Error:\n{result.stderr[-1500:]}"
             )
 
-        # Find newest mp4 produced by LongCat
         possible = sorted(LONGCAT_DIR.rglob("*.mp4"), key=lambda p: p.stat().st_mtime)
         video_path = str(possible[-1]) if possible else None
 
@@ -188,9 +193,7 @@ def build_ui():
 
         gr.Markdown("""
         ---
-        Voice uses the pre-configured Priya sample (Qwen3-TTS).  
-        Video uses LongCat-Video-Avatar 1.6.  
-        Set `LONGCAT_DIR` if your LongCat clone is in a different folder.
+        Run `bash setup.sh` once to pull all model code and weights into this project.
         """)
 
     return demo
