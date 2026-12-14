@@ -1,0 +1,12 @@
+{
+  "prompt": "Priya Mehta, professional Indian-American news anchor with long dark wavy hair, wearing a black blazer over a white top, sitting at a modern glass news desk in a blue-lit Ogeam News studio with world map background, speaking seriously yet with subtle wit, hands resting on the desk, photorealistic, high detail, natural lighting",
+  "negative_prompt": "blurry, distorted face, extra limbs, bad anatomy, cartoon, anime, low quality",
+  "image_path": "priya_assets/priya_mehta_desk.jpg",
+  "audio_path": "priya_assets/priya_intro_sample.mp3",
+  "seed": 42,
+  "guidance_scale": 5.0,
+  "audio_guidance_scale": 4.0,
+  "num_inference_steps": 8,
+  "width": 1280,
+  "height": 720
+}
