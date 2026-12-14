@@ -1,10 +1,8 @@
-# Priya Mehta — AI News Avatar Studio
+# Priya Mehta — AI News Anchor Studio
 
-**Priya Mehta** is the photorealistic Indian-American news presenter avatar for the Ogeam News YouTube channel.
+**One-step open-source pipeline**: paste a script → voice is generated → video is generated automatically.
 
-Fully open-source pipeline: **Text → Voice (Qwen3-TTS) → Talking Video (LongCat-Video-Avatar 1.6)**
-
-## Polished Gradio App (Recommended)
+## Run the Studio
 
 ```bash
 pip install -r requirements_gradio.txt
@@ -13,28 +11,23 @@ python gradio_app.py
 
 Open http://localhost:7860
 
-**Features**:
-- Beautiful multi-tab interface
-- One-click voice cloning of Priya Mehta using the reference sample
-- Full pipeline tab that generates voice + prepares LongCat config + run instructions
-- Pre-loaded reference image and audio
-- Soft modern theme
+**What you see**:
+- Priya’s photo (already set)
+- A text box for your news script
+- One **Generate Voice + Video** button
+
+It generates the voice first (Qwen3-TTS, pre-configured with the reference sample), notifies you, then automatically continues into LongCat-Video-Avatar 1.6.
+
+## Requirements
+
+- NVIDIA GPU (8 GB+ for voice; 24 GB+ recommended for video)
+- Official [LongCat-Video](https://github.com/meituan-longcat/LongCat-Video) cloned and weights downloaded
+- Set `LONGCAT_DIR` environment variable if the clone is not next to this repo
 
 ## Official Sources
 
-- **Avatar**: [meituan-longcat/LongCat-Video](https://github.com/meituan-longcat/LongCat-Video) + [weights](https://huggingface.co/meituan-longcat/LongCat-Video-Avatar-1.6)
-- **TTS**: [QwenLM/Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) + [1.7B-Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)
-
-## Manual Scripts
-
-- Voice only: `tts/generate_priya_voice.py`
-- Assets: `priya_assets/`
-- Sample config: `examples/priya_single_avatar.json`
-
-## Full Pipeline Steps
-
-1. Use the Gradio app (or `tts/` scripts) to generate voice.
-2. Run LongCat-Video-Avatar 1.6 with the generated audio + desk image.
+- Avatar: [meituan-longcat/LongCat-Video](https://github.com/meituan-longcat/LongCat-Video)
+- TTS: [QwenLM/Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)
 
 ---
 
