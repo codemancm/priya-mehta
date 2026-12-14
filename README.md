@@ -40,7 +40,7 @@ huggingface-cli download meituan-longcat/LongCat-Video-Avatar-1.6 --local-dir ./
 
 ## Running the Avatar (Priya Mehta)
 
-Use a reference image of Priya Mehta + audio track:
+Use the reference image + sample audio already prepared in this repo:
 
 ```bash
 # Multi-GPU recommended (example with 2 GPUs)
@@ -48,7 +48,7 @@ torchrun --nproc_per_node=2 run_demo_avatar_single_audio_to_video.py \
   --context_parallel_size=2 \
   --checkpoint_dir=./weights/LongCat-Video-Avatar-1.6 \
   --stage_1=ai2v \
-  --input_json=assets/avatar/single_example_1.json \
+  --input_json=examples/priya_single_avatar.json \
   --use_distill \
   --model_type avatar-v1.6 \
   --use_int8
@@ -60,14 +60,13 @@ torchrun --nproc_per_node=2 run_demo_avatar_single_audio_to_video.py \
 - Faster inference (8-step distillation path)
 - Optional INT8 weights for lower VRAM
 
-## Next Steps for Priya Mehta
+## Priya Mehta Assets (Steps 1–3 done)
 
-1. Place reference images of Priya Mehta in a `priya_assets/` folder.
-2. Prepare audio tracks (news scripts, voiceovers).
-3. Customize prompts and JSON input files for news-style delivery.
-4. Experiment with multi-person mode if needed for co-anchors.
+1. **Reference image**: See `priya_assets/` (upload `priya_mehta_desk.jpg` — the news desk shot).
+2. **Sample audio & script**: `priya_assets/priya_intro_script.txt` + upload the matching MP3 as `priya_intro_sample.mp3`.
+3. **News-style demo JSON**: `examples/priya_single_avatar.json` with prompt tailored for the Ogeam News desk look and delivery.
 
-**Note**: Model weights are large (tens of GB). Download them separately; they are not included in this repo.
+**Note**: The actual image and MP3 binary files need to be uploaded into `priya_assets/` (drag-and-drop on GitHub or git add). Model weights are large (tens of GB) and must be downloaded separately.
 
 ---
 
