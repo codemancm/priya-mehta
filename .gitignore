@@ -1,0 +1,21 @@
+# Large model weights and clones
+weights/
+models/**/weights/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+env/
+*.egg-info/
+
+# Gradio / temp
+*.wav
+*.mp4
+*.mp3
+current_run.json
+
+# OS
+.DS_Store
+Thumbs.db
