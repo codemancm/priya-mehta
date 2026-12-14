@@ -1,28 +1,34 @@
 #!/usr/bin/env python3
 """
 Priya Mehta AI News Anchor Studio
-Polished Gradio interface for:
-  1. Voice cloning / generation with Qwen3-TTS (using the reference sample)
-  2. Full pipeline preparation for LongCat-Video-Avatar 1.6
+Simple one-step flow:
+  Text → Voice (Qwen3-TTS, pre-configured) → notify → Video (LongCat-Video-Avatar 1.6)
+
+Just paste your script and click Generate. Everything else is already configured.
 
 Run:
-  pip install gradio qwen-tts soundfile torch
+  pip install -r requirements_gradio.txt
   python gradio_app.py
 """
 
 import os
+import json
 import tempfile
+import subprocess
 import torch
 import soundfile as sf
 import gradio as gr
 from pathlib import Path
 from qwen_tts import Qwen3TTSModel
 
-# Paths relative to this file
 BASE_DIR = Path(__file__).parent.resolve()
 REF_IMAGE = BASE_DIR / "priya_assets" / "priya_mehta_desk.jpg"
 REF_AUDIO = BASE_DIR / "priya_assets" / "priya_intro_sample.mp3"
 REF_SCRIPT = BASE_DIR / "priya_assets" / "priya_intro_script.txt"
+
+# Path to official LongCat-Video clone (override with LONGCAT_DIR env var)
+LONGCAT_DIR = Path(os.getenv("LONGCAT_DIR", str(BASE_DIR.parent / "LongCat-Video")))
+LONGCAT_WEIGHTS = LONGCAT_DIR / "weights" / "LongCat-Video-Avatar-1.6"
 
 DEFAULT_PROMPT = (
     "Priya Mehta, professional Indian-American news anchor with long dark wavy hair, "
@@ -31,57 +37,54 @@ DEFAULT_PROMPT = (
     "yet with subtle wit, hands resting on the desk, photorealistic, high detail, natural lighting"
 )
 
-# Lazy load TTS model
 tts_model = None
 
-def get_tts_model(model_name: str = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"):
+def get_tts_model():
     global tts_model
     if tts_model is None:
         device = "cuda:0" if torch.cuda.is_available() else "cpu"
         dtype = torch.bfloat16 if device != "cpu" else torch.float32
         tts_model = Qwen3TTSModel.from_pretrained(
-            model_name,
+            "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
             device_map=device,
             dtype=dtype,
             attn_implementation="flash_attention_2" if device != "cpu" else None,
         )
     return tts_model
 
-def generate_voice(text: str, ref_audio_path: str, ref_text: str, progress=gr.Progress()):
-    if not text.strip():
-        return None, "Please enter text to synthesize."
-    
-    progress(0.1, desc="Loading Qwen3-TTS model...")
+def generate_full(text: str, progress=gr.Progress()):
+    if not text or not text.strip():
+        return None, None, "Please enter a news script."
+
+    # ---------- Step 1: Voice ----------
+    progress(0.05, desc="Loading voice model...")
     model = get_tts_model()
-    
-    # Use uploaded or default reference
-    ref_audio = ref_audio_path if ref_audio_path else str(REF_AUDIO)
-    ref_text_used = ref_text.strip() if ref_text.strip() else (REF_SCRIPT.read_text().strip() if REF_SCRIPT.exists() else "")
-    
-    progress(0.4, desc="Cloning voice and generating speech...")
+
+    if not REF_AUDIO.exists():
+        return None, None, "Reference audio not found in priya_assets/."
+
+    ref_text = REF_SCRIPT.read_text().strip() if REF_SCRIPT.exists() else ""
+
+    progress(0.15, desc="Generating Priya's voice...")
     try:
         wavs, sr = model.generate_voice_clone(
-            text=text,
+            text=text.strip(),
             language="English",
-            ref_audio=ref_audio,
-            ref_text=ref_text_used,
+            ref_audio=str(REF_AUDIO),
+            ref_text=ref_text,
         )
-        out_path = tempfile.mktemp(suffix=".wav")
-        sf.write(out_path, wavs[0], sr)
-        progress(1.0, desc="Done!")
-        return out_path, "Voice generated successfully. Ready for LongCat Avatar."
+        audio_path = tempfile.mktemp(suffix=".wav")
+        sf.write(audio_path, wavs[0], sr)
     except Exception as e:
-        return None, f"Error: {str(e)}"
+        return None, None, f"Voice generation failed: {e}"
 
-def prepare_avatar_config(image_path, audio_path, prompt, status):
-    """Prepare the JSON config and give run instructions."""
-    if not audio_path:
-        return "Please generate or upload audio first."
-    
+    progress(0.35, desc="Voice ready! Starting video generation...")
+
+    # ---------- Step 2: Config ----------
     config = {
-        "prompt": prompt or DEFAULT_PROMPT,
+        "prompt": DEFAULT_PROMPT,
         "negative_prompt": "blurry, distorted face, extra limbs, bad anatomy, cartoon, anime, low quality",
-        "image_path": image_path or str(REF_IMAGE),
+        "image_path": str(REF_IMAGE),
         "audio_path": audio_path,
         "seed": 42,
         "guidance_scale": 5.0,
@@ -90,156 +93,108 @@ def prepare_avatar_config(image_path, audio_path, prompt, status):
         "width": 1280,
         "height": 720,
     }
-    
-    # Save config for the user
-    config_path = BASE_DIR / "examples" / "current_priya_run.json"
-    import json
+
+    config_path = BASE_DIR / "examples" / "current_run.json"
     config_path.parent.mkdir(exist_ok=True)
     config_path.write_text(json.dumps(config, indent=2))
-    
-    instructions = f"""
-### Avatar Generation Ready
 
-Config saved to: `{config_path}`
+    # ---------- Step 3: LongCat video ----------
+    if not LONGCAT_DIR.exists() or not (LONGCAT_DIR / "run_demo_avatar_single_audio_to_video.py").exists():
+        return audio_path, None, (
+            "✅ Voice generated successfully.\n\n"
+            f"LongCat-Video not found at: {LONGCAT_DIR}\n\n"
+            "Set the LONGCAT_DIR environment variable to your LongCat-Video clone path "
+            "(or place the clone next to this repo) and click Generate again."
+        )
 
-**To generate the video** (run inside the LongCat-Video environment):
+    progress(0.45, desc="Launching LongCat-Video-Avatar 1.6...")
 
-```bash
-cd /path/to/LongCat-Video
-torchrun --nproc_per_node=2 run_demo_avatar_single_audio_to_video.py \\
-  --context_parallel_size=2 \\
-  --checkpoint_dir=./weights/LongCat-Video-Avatar-1.6 \\
-  --stage_1=ai2v \\
-  --input_json={config_path} \\
-  --use_distill \\
-  --model_type avatar-v1.6 \\
-  --use_int8
-```
+    cmd = [
+        "torchrun", "--nproc_per_node=1",
+        "run_demo_avatar_single_audio_to_video.py",
+        "--context_parallel_size=1",
+        f"--checkpoint_dir={LONGCAT_WEIGHTS}",
+        "--stage_1=ai2v",
+        f"--input_json={config_path}",
+        "--use_distill",
+        "--model_type", "avatar-v1.6",
+        "--use_int8",
+    ]
 
-**Tips**:
-- Use 2 GPUs for best results.
-- INT8 mode reduces VRAM significantly.
-- First run may take longer due to compilation.
-"""
-    return instructions
+    try:
+        result = subprocess.run(
+            cmd,
+            cwd=str(LONGCAT_DIR),
+            capture_output=True,
+            text=True,
+            timeout=1800,
+        )
+        if result.returncode != 0:
+            return audio_path, None, (
+                "✅ Voice ready, but video generation failed.\n\n"
+                f"Error:\n{result.stderr[-1500:]}"
+            )
+
+        # Find newest mp4 produced by LongCat
+        possible = sorted(LONGCAT_DIR.rglob("*.mp4"), key=lambda p: p.stat().st_mtime)
+        video_path = str(possible[-1]) if possible else None
+
+        progress(1.0, desc="Done!")
+        return audio_path, video_path, "✅ Voice and video generated successfully!"
+
+    except subprocess.TimeoutExpired:
+        return audio_path, None, "Video generation timed out (30 min limit)."
+    except Exception as e:
+        return audio_path, None, f"Video step error: {e}"
 
 def build_ui():
     theme = gr.themes.Soft(
         primary_hue="blue",
-        secondary_hue="slate",
         font=[gr.themes.GoogleFont("Inter"), "system-ui", "sans-serif"],
     )
-    
-    css = """
-    .gradio-container {max-width: 1200px !important; margin: auto;}
-    .header {text-align: center; margin-bottom: 1rem;}
-    .footer {text-align: center; opacity: 0.7; margin-top: 2rem; font-size: 0.9em;}
-    """
-    
-    with gr.Blocks(theme=theme, css=css, title="Priya Mehta AI News Anchor Studio") as demo:
+
+    with gr.Blocks(theme=theme, title="Priya Mehta Studio") as demo:
         gr.Markdown("""
-        <div class="header">
-        # 🎤 Priya Mehta AI News Anchor Studio
-        **Fully open-source pipeline**: Text → Voice (Qwen3-TTS) → Talking Video (LongCat-Video-Avatar 1.6)
-        </div>
+        # 🎤 Priya Mehta AI News Anchor
+        Paste your script and click **Generate**. Voice is generated first, then the video starts automatically.
         """)
-        
-        with gr.Tabs():
-            with gr.Tab("🗣️ Voice Generation (Qwen3-TTS)"):
-                gr.Markdown("Clone Priya Mehta’s voice from the reference sample and generate new news scripts.")
-                with gr.Row():
-                    with gr.Column(scale=2):
-                        text_input = gr.Textbox(
-                            label="News Script",
-                            lines=6,
-                            placeholder="Good evening, and welcome to Ogeam News...",
-                            value="Good evening, and welcome to Ogeam News. I'm Priya Mehta, bringing you the latest from around the world."
-                        )
-                        with gr.Accordion("Reference Voice (optional — defaults to Priya sample)", open=False):
-                            ref_audio = gr.Audio(label="Reference Audio", type="filepath", value=str(REF_AUDIO) if REF_AUDIO.exists() else None)
-                            ref_text = gr.Textbox(
-                                label="Reference Transcript",
-                                lines=4,
-                                value=REF_SCRIPT.read_text().strip() if REF_SCRIPT.exists() else ""
-                            )
-                        gen_btn = gr.Button("Generate Priya Voice", variant="primary", size="lg")
-                    with gr.Column(scale=1):
-                        audio_out = gr.Audio(label="Generated Voice", type="filepath")
-                        status = gr.Textbox(label="Status", interactive=False)
-                
-                gen_btn.click(
-                    generate_voice,
-                    inputs=[text_input, ref_audio, ref_text],
-                    outputs=[audio_out, status]
+
+        with gr.Row():
+            with gr.Column(scale=1):
+                gr.Image(
+                    value=str(REF_IMAGE) if REF_IMAGE.exists() else None,
+                    label="Priya Mehta",
+                    interactive=False,
+                    height=340,
                 )
-            
-            with gr.Tab("🎬 Full Pipeline (Voice + Avatar)"):
-                gr.Markdown("Generate voice then prepare everything for LongCat-Video-Avatar 1.6.")
-                with gr.Row():
-                    with gr.Column():
-                        pipe_text = gr.Textbox(
-                            label="News Script",
-                            lines=5,
-                            value="Good evening, and welcome to Ogeam News. I'm Priya Mehta."
-                        )
-                        pipe_image = gr.Image(
-                            label="Reference Image (Priya at desk)",
-                            type="filepath",
-                            value=str(REF_IMAGE) if REF_IMAGE.exists() else None
-                        )
-                        pipe_prompt = gr.Textbox(
-                            label="Avatar Prompt",
-                            lines=4,
-                            value=DEFAULT_PROMPT
-                        )
-                        pipe_btn = gr.Button("Generate Voice + Prepare Avatar Config", variant="primary")
-                    with gr.Column():
-                        pipe_audio = gr.Audio(label="Generated Voice", type="filepath")
-                        pipe_status = gr.Markdown()
-                
-                def full_pipeline(text, image, prompt):
-                    audio_path, status_msg = generate_voice(text, None, "")
-                    if audio_path is None:
-                        return None, status_msg
-                    instructions = prepare_avatar_config(image, audio_path, prompt, status_msg)
-                    return audio_path, instructions
-                
-                pipe_btn.click(
-                    full_pipeline,
-                    inputs=[pipe_text, pipe_image, pipe_prompt],
-                    outputs=[pipe_audio, pipe_status]
+                text_box = gr.Textbox(
+                    label="News Script",
+                    lines=8,
+                    placeholder="Good evening, and welcome to Ogeam News...",
+                    value="Good evening, and welcome to Ogeam News. I'm Priya Mehta, bringing you the latest from around the world."
                 )
-            
-            with gr.Tab("📋 Setup & Tips"):
-                gr.Markdown("""
-                ### Requirements
-                - NVIDIA GPU (8GB+ for TTS; 24GB+ recommended for Avatar)
-                - Python 3.10–3.12
-                
-                ### Install
-                ```bash
-pip install gradio qwen-tts soundfile torch torchvision
-# Optional for better TTS speed
-pip install flash-attn --no-build-isolation
-                ```
-                
-                ### For LongCat Avatar
-                Clone the official repo and download weights as described in the main README.
-                
-                ### Defaults
-                - Reference image and audio are pre-loaded from `priya_assets/`
-                - Uses Qwen3-TTS-12Hz-1.7B-Base for best voice clone quality
-                """)
-        
+                generate_btn = gr.Button("Generate Voice + Video", variant="primary", size="lg")
+
+            with gr.Column(scale=1):
+                audio_out = gr.Audio(label="Generated Voice", type="filepath")
+                video_out = gr.Video(label="Generated Video")
+                status = gr.Textbox(label="Status", lines=8, interactive=False)
+
+        generate_btn.click(
+            generate_full,
+            inputs=[text_box],
+            outputs=[audio_out, video_out, status],
+        )
+
         gr.Markdown("""
-        <div class="footer">
-        Powered by [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) + [LongCat-Video-Avatar 1.6](https://github.com/meituan-longcat/LongCat-Video)<br>
-        Priya Mehta AI News Anchor Studio — Ogeam News
-        </div>
+        ---
+        Voice uses the pre-configured Priya sample (Qwen3-TTS).  
+        Video uses LongCat-Video-Avatar 1.6.  
+        Set `LONGCAT_DIR` if your LongCat clone is in a different folder.
         """)
-    
+
     return demo
 
 if __name__ == "__main__":
     demo = build_ui()
-    demo.queue().launch(share=False, server_name="0.0.0.0", server_port=7860)
+    demo.queue().launch(server_name="0.0.0.0", server_port=7860, share=False)
