@@ -4,10 +4,18 @@
 
 Paste a script → voice is generated (Qwen3-TTS) → video is generated automatically (LongCat-Video-Avatar 1.6).
 
-## Quick Start (Recommended)
+All model code and weights live inside this project after setup.
+
+## Quick Start
 
 ```bash
+# 1. Pull model code + weights into the repo (run once)
+bash setup.sh
+
+# 2. Install Gradio + TTS
 pip install -r requirements_gradio.txt
+
+# 3. Launch the studio
 python gradio_app.py
 ```
 
@@ -24,23 +32,22 @@ The app generates the voice first using the pre-configured reference sample, upd
 
 - NVIDIA GPU (8 GB+ for voice; 24 GB+ recommended for video)
 - Python 3.10–3.12
-- Official [LongCat-Video](https://github.com/meituan-longcat/LongCat-Video) cloned and weights downloaded
-- Set the `LONGCAT_DIR` environment variable if the clone is not next to this repository:
+- `git` and `huggingface-cli` (installed automatically by setup.sh)
 
-```bash
-export LONGCAT_DIR=/path/to/LongCat-Video
-python gradio_app.py
-```
-
-## Project Structure
+## Project Structure (after setup.sh)
 
 ```
 priya-mehta/
-├── gradio_app.py              # One-step studio (main entry)
+├── setup.sh                   # Clones models + downloads weights
+├── gradio_app.py              # One-step studio
 ├── requirements_gradio.txt
 ├── priya_assets/              # Reference image + audio + transcript
-├── examples/                  # Sample LongCat configs
-├── tts/                       # Standalone voice scripts (optional)
+├── models/
+│   ├── longcat/LongCat-Video/ # Official LongCat code
+│   └── qwen3-tts/Qwen3-TTS/   # Official Qwen3-TTS code
+├── weights/                   # Model weights (gitignored)
+├── examples/
+├── tts/                       # Optional standalone voice scripts
 └── README.md
 ```
 
@@ -52,8 +59,6 @@ priya-mehta/
   Recommended: [Qwen3-TTS-12Hz-1.7B-Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)
 
 ## Optional: Voice-only scripts
-
-If you only want to generate audio:
 
 ```bash
 cd tts
